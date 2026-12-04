@@ -1,0 +1,17 @@
+pandas
+numpy
+scikit-learn
+lightgbm
+imbalanced-learn
+optuna
+mlflow
+shap
+duckdb
+tabulate
+matplotlib
+joblib
+fastapi
+uvicorn
+httpx
+pydantic
+pytest
