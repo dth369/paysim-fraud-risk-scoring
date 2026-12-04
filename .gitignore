@@ -1,0 +1,9 @@
+data/
+models/
+mlruns/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.superpowers/
+mlflow.db
