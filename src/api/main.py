@@ -11,10 +11,11 @@ from typing import Literal
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from fraud.config import FRAUD_TYPES, MODEL_DIR
+from fraud.config import FRAUD_TYPES, MODEL_DIR, ROOT
+from fraud.decision_log import DecisionLog
 from fraud.evaluate import decide, to_risk_score
 from fraud.explain import Explainer
 from fraud.features import add_stateless_features
@@ -47,6 +48,21 @@ class ScoreResponse(BaseModel):
     latency_ms: float
 
 
+class DecisionRecord(BaseModel):
+    id: int
+    ts: str
+    step: int
+    type: str
+    amount: float
+    nameOrig: str
+    nameDest: str
+    risk_score: int
+    probability: float
+    decision: Literal["APPROVE", "REVIEW", "BLOCK"]
+    reasons: list[Reason]
+    latency_ms: float
+
+
 class Scorer:
     """Model artifacts written by fraud.train.
 
@@ -60,18 +76,20 @@ class Scorer:
         self.meta = json.loads((model_dir / "metadata.json").read_text(encoding="utf-8"))
         self.explainer = Explainer(self.model)
 
-    def score(self, tx: Transaction, history: DestHistory) -> tuple[float, list[dict]]:
+    def score(self, tx: Transaction, history: DestHistory) -> tuple[float, list[dict], dict]:
+        """Return (probability, top reasons, feature values used)."""
         row = add_stateless_features(pd.DataFrame([tx.model_dump()]))
         for name, value in history.features(tx.nameDest, tx.step).items():
             row[name] = value
         row["iso_score"] = -self.iso.score_samples(row[self.meta["base_features"]].astype(float))
         X = row[self.meta["features"]].astype(float)
         p = float(self.model.predict_proba(X)[0, 1])
-        return p, self.explainer.top_reasons(X)
+        return p, self.explainer.top_reasons(X), X.iloc[0].to_dict()
 
 
-def create_app(model_dir: Path) -> FastAPI:
+def create_app(model_dir: Path, decision_db: Path | str = ":memory:") -> FastAPI:
     app = FastAPI(title="PaySim Fraud Risk Scoring", version="1.0")
+    app.state.log = DecisionLog(decision_db)
     history_path = model_dir / "history.joblib"
     app.state.history = joblib.load(history_path) if history_path.exists() else DestHistory()
     app.state.scorer = Scorer(model_dir) if (model_dir / "model.joblib").exists() else None
@@ -97,23 +115,38 @@ def create_app(model_dir: Path) -> FastAPI:
 
         if tx.type not in FRAUD_TYPES:
             # No fraud ever observed for these types (EDA); not part of history either.
-            p, reasons = 0.0, [{"feature": "type", "value": 0.0, "impact": 0.0}]
+            p, reasons, features = 0.0, [{"feature": "type", "value": 0.0, "impact": 0.0}], {}
             decision = "APPROVE"
         else:
             with app.state.lock:
-                p, reasons = scorer.score(tx, app.state.history)
+                p, reasons, features = scorer.score(tx, app.state.history)
                 # Update only after scoring: a transaction never sees itself.
                 app.state.history.update(tx.nameDest, tx.step, tx.amount)
             decision = decide(p, scorer.meta["review_threshold"], scorer.meta["block_threshold"])
 
-        return ScoreResponse(
+        response = ScoreResponse(
             risk_score=to_risk_score(p), probability=p, decision=decision, reasons=reasons,
             latency_ms=(time.perf_counter() - start) * 1000,
         )
+        app.state.log.write({
+            **tx.model_dump(include={"step", "type", "amount", "nameOrig", "nameDest"}),
+            **response.model_dump(), "features": features,
+        })
+        return response
+
+    @app.get("/decisions", response_model=list[DecisionRecord])
+    def decisions(limit: int = Query(100, ge=1, le=1000),
+                  decision: Literal["APPROVE", "REVIEW", "BLOCK"] | None = None) -> list[dict]:
+        return app.state.log.recent(limit, decision)
+
+    @app.get("/stats")
+    def stats() -> dict:
+        return app.state.log.stats()
 
     return app
 
 
 def create_default_app() -> FastAPI:
     """Factory for uvicorn --factory: nothing is loaded at import time."""
-    return create_app(Path(os.environ.get("MODEL_DIR", MODEL_DIR)))
+    return create_app(Path(os.environ.get("MODEL_DIR", MODEL_DIR)),
+                      os.environ.get("DECISION_DB", str(ROOT / "decisions.db")))

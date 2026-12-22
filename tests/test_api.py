@@ -105,3 +105,27 @@ def test_import_does_not_load_models():
 
     importlib.reload(api.main)
     assert not hasattr(api.main, "app")
+
+
+def test_decisions_empty_on_new_log(client):
+    assert client.get("/decisions").json() == []
+    assert client.get("/stats").json()["total"] == 0
+
+
+def test_decisions_and_stats_after_scoring(client):
+    client.post("/score", json=TX)
+    client.post("/score", json={**TX, "type": "PAYMENT"})
+    decisions = client.get("/decisions").json()
+    assert len(decisions) == 2
+    assert decisions[0]["type"] == "PAYMENT"  # newest first
+    assert decisions[1]["reasons"]
+    assert set(decisions[1]) >= {"id", "ts", "step", "amount", "nameDest", "risk_score", "decision", "latency_ms"}
+    stats = client.get("/stats").json()
+    assert stats["total"] == 2
+    assert stats["by_decision"]["APPROVE"] >= 1
+    only = client.get("/decisions", params={"decision": "APPROVE", "limit": 1}).json()
+    assert len(only) == 1 and only[0]["decision"] == "APPROVE"
+
+
+def test_decisions_rejects_unknown_filter(client):
+    assert client.get("/decisions", params={"decision": "MAYBE"}).status_code == 422
