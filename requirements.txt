@@ -4,7 +4,7 @@ scikit-learn
 lightgbm
 imbalanced-learn
 optuna
-mlflow
+mlflow==3.19.0  # keep in sync with the mlflow image in docker-compose.yml
 shap
 duckdb
 tabulate

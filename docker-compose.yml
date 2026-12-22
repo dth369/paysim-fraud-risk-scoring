@@ -22,7 +22,7 @@ services:
         condition: service_healthy
 
   mlflow:
-    image: ghcr.io/mlflow/mlflow:latest
+    image: ghcr.io/mlflow/mlflow:v3.19.0  # same version as requirements.txt (shared mlflow.db schema)
     command: mlflow ui --backend-store-uri sqlite:////mlflow/mlflow.db --host 0.0.0.0 --port 5000
     ports:
       - "5000:5000"
