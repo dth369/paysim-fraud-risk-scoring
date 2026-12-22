@@ -128,6 +128,9 @@ def drift() -> None:
     if d["status"] == "insufficient_data":
         st.info(f"Cần ít nhất 500 giao dịch TRANSFER/CASH_OUT để đo drift (hiện có {d['n']}).")
         return
+    if d["status"] == "no_reference":
+        st.info("Model chưa có mẫu tham chiếu (reference.joblib). Chạy lại `python -m fraud.train`.")
+        return
     st.markdown(f"**Trạng thái chung: {STATUS_LABEL[d['status']]}** · so sánh {d['n']:,} giao dịch gần nhất "
                 "với mẫu tham chiếu từ tập valid · PSI < 0.1 ổn định, 0.1–0.25 cần theo dõi, > 0.25 drift")
     df = pd.DataFrame(d["features"])

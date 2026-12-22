@@ -129,3 +129,20 @@ def test_decisions_and_stats_after_scoring(client):
 
 def test_decisions_rejects_unknown_filter(client):
     assert client.get("/decisions", params={"decision": "MAYBE"}).status_code == 422
+
+
+def test_drift_insufficient_data(client):
+    body = client.get("/drift").json()
+    assert body == {"status": "insufficient_data", "n": 0}
+
+
+def test_drift_report_after_traffic(client):
+    for i in range(3):
+        client.post("/score", json={**TX, "amount": 100.0 + i, "step": 5 + i})
+    client.post("/score", json={**TX, "type": "PAYMENT"})  # out of scope: not counted
+    body = client.get("/drift", params={"min_samples": 2}).json()
+    assert body["n"] == 3
+    assert body["status"] in {"ok", "warn", "drift"}
+    names = [f["feature"] for f in body["features"]]
+    assert "amount" in names and "probability" in names
+    assert body["status"] == max((f["status"] for f in body["features"]), key=["ok", "warn", "drift"].index)

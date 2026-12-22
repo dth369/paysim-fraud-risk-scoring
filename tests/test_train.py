@@ -13,7 +13,7 @@ def test_run_smoke(tmp_path, monkeypatch):
 
     result = run(csv, nrows=None, n_trials=2, model_dir=tmp_path / "models", report_dir=tmp_path / "reports")
 
-    for name in ("model.joblib", "iso.joblib", "metadata.json", "history.joblib"):
+    for name in ("model.joblib", "iso.joblib", "metadata.json", "history.joblib", "reference.joblib"):
         assert (tmp_path / "models" / name).exists()
     meta = json.loads((tmp_path / "models" / "metadata.json").read_text())
     assert meta["features"] == FEATURES
@@ -26,6 +26,9 @@ def test_run_smoke(tmp_path, monkeypatch):
     run_names = {r["name"] for r in result["runs"]}
     assert {"rule_isFlaggedFraud", "logreg_baseline", "isolation_forest",
             "lgbm_none", "lgbm_scale_pos_weight", "lgbm_smote", "lgbm_optuna", "lgbm_with_post_tx_features"} <= run_names
+    reference = joblib.load(tmp_path / "models" / "reference.joblib")
+    assert list(reference.columns) == FEATURES + ["probability"]
+    assert 0 < len(reference) <= 20_000
     model = joblib.load(tmp_path / "models" / "model.joblib")
     assert hasattr(model, "predict_proba")
 

@@ -192,6 +192,9 @@ def run(data_path: Path, nrows: int | None, n_trials: int, model_dir: Path, repo
     # Warm-start state for the API: everything before the test period.
     past = pd.concat([train, valid])[["nameDest", "step", "amount"]]
     joblib.dump(DestHistory.from_frame(past), model_dir / "history.joblib")
+    # Reference sample for drift monitoring (PSI): what "normal" input looks like.
+    reference = X_va.assign(probability=p_va).sample(min(20_000, len(X_va)), random_state=RANDOM_STATE)
+    joblib.dump(reference.reset_index(drop=True), model_dir / "reference.joblib")
     metadata = {
         "features": FEATURES, "base_features": BASE_FEATURES,
         "review_threshold": float(review_t), "block_threshold": float(block_t),

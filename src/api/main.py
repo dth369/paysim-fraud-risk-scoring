@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from fraud.config import FRAUD_TYPES, MODEL_DIR, ROOT
 from fraud.decision_log import DecisionLog
+from fraud.drift import drift_report
 from fraud.evaluate import decide, to_risk_score
 from fraud.explain import Explainer
 from fraud.features import add_stateless_features
@@ -93,6 +94,8 @@ def create_app(model_dir: Path, decision_db: Path | str = ":memory:") -> FastAPI
     history_path = model_dir / "history.joblib"
     app.state.history = joblib.load(history_path) if history_path.exists() else DestHistory()
     app.state.scorer = Scorer(model_dir) if (model_dir / "model.joblib").exists() else None
+    reference_path = model_dir / "reference.joblib"
+    app.state.reference = joblib.load(reference_path) if reference_path.exists() else None
     # read history -> score -> update history must be atomic per request
     app.state.lock = threading.Lock()
 
@@ -120,6 +123,7 @@ def create_app(model_dir: Path, decision_db: Path | str = ":memory:") -> FastAPI
         else:
             with app.state.lock:
                 p, reasons, features = scorer.score(tx, app.state.history)
+                features["probability"] = p  # model output is monitored for drift too
                 # Update only after scoring: a transaction never sees itself.
                 app.state.history.update(tx.nameDest, tx.step, tx.amount)
             decision = decide(p, scorer.meta["review_threshold"], scorer.meta["block_threshold"])
@@ -142,6 +146,20 @@ def create_app(model_dir: Path, decision_db: Path | str = ":memory:") -> FastAPI
     @app.get("/stats")
     def stats() -> dict:
         return app.state.log.stats()
+
+    @app.get("/drift")
+    def drift(limit: int = Query(5000, ge=1, le=50_000), min_samples: int = Query(500, ge=1)) -> dict:
+        """PSI of recent in-scope traffic vs the training-time reference sample."""
+        current = app.state.log.features_frame(limit)
+        n = len(current)
+        if n < min_samples:
+            return {"status": "insufficient_data", "n": n}
+        if app.state.reference is None:
+            return {"status": "no_reference", "n": n}
+        columns = [c for c in app.state.reference.columns if c in current.columns]
+        report = drift_report(app.state.reference, current, columns)
+        worst = max(report["status"], key=["ok", "warn", "drift"].index)
+        return {"status": worst, "n": n, "features": report.to_dict(orient="records")}
 
     return app
 
