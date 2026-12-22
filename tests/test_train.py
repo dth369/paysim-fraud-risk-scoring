@@ -28,3 +28,13 @@ def test_run_smoke(tmp_path, monkeypatch):
             "lgbm_none", "lgbm_scale_pos_weight", "lgbm_smote", "lgbm_optuna", "lgbm_with_post_tx_features"} <= run_names
     model = joblib.load(tmp_path / "models" / "model.joblib")
     assert hasattr(model, "predict_proba")
+
+
+def test_lgbm_defaults_are_stable_for_rare_positives():
+    # With 0.19% fraud, hessians are tiny; LightGBM's default min_child_weight
+    # (1e-3) let leaves take huge values and boosting oscillated (train PR-AUC
+    # 0.94 -> 0.58 -> 0.80), so early stopping always kept tree #1.
+    from fraud.train import _lgbm
+    params = _lgbm().get_params()
+    assert params["min_child_weight"] >= 1
+    assert params["metric"] == "average_precision"

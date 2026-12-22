@@ -72,15 +72,17 @@ def _threshold_report(y, p, amount, threshold: float) -> dict:
 
 
 def _lgbm(params: dict | None = None, **extra) -> lgb.LGBMClassifier:
-    base = dict(n_estimators=1000, learning_rate=0.05, num_leaves=63,
-                random_state=RANDOM_STATE, n_jobs=-1, verbose=-1)
+    # min_child_weight=1: default 1e-3 made boosting diverge on 0.19% positives.
+    # metric: early-stop on PR-AUC only, not the default logloss.
+    base = dict(n_estimators=1000, learning_rate=0.05, num_leaves=63, min_child_weight=1.0,
+                metric="average_precision", random_state=RANDOM_STATE, n_jobs=-1, verbose=-1)
     base.update(params or {})
     base.update(extra)
     return lgb.LGBMClassifier(**base)
 
 
 def _fit_lgbm(model, X_tr, y_tr, X_va, y_va):
-    model.fit(X_tr, y_tr, eval_set=[(X_va, y_va)], eval_metric="average_precision",
+    model.fit(X_tr, y_tr, eval_set=[(X_va, y_va)],
               callbacks=[lgb.early_stopping(50, verbose=False)])
     return model
 
@@ -155,6 +157,7 @@ def run(data_path: Path, nrows: int | None, n_trials: int, model_dir: Path, repo
             "num_leaves": trial.suggest_int("num_leaves", 15, 255),
             "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.2, log=True),
             "min_child_samples": trial.suggest_int("min_child_samples", 20, 500),
+            "min_child_weight": trial.suggest_float("min_child_weight", 1.0, 20.0, log=True),
             "colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
             "n_estimators": trial.suggest_int("n_estimators", 200, 1500),
         }
