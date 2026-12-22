@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+        env:
+          MLFLOW_DISABLE_AGENT_HINT: "1"
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      # Same pinned versions as the image, so the pickled demo model loads inside it.
+      - run: pip install -r requirements-api.txt mlflow optuna imbalanced-learn tabulate
+      - name: Train demo model on synthetic data (real data is not in the repo)
+        run: python scripts/make_demo_model.py --out models
+        env:
+          MLFLOW_DISABLE_AGENT_HINT: "1"
+      - run: docker build -t fraud-api .
+      - run: docker run -d --name api -p 8000:8000 fraud-api
+      - name: Wait for /health
+        run: |
+          for i in $(seq 1 30); do
+            curl -fs localhost:8000/health && exit 0
+            sleep 2
+          done
+          docker logs api
+          exit 1
+      - name: Score one transaction
+        run: |
+          curl -fs -X POST localhost:8000/score -H "content-type: application/json" -d '{
+            "step": 5, "type": "TRANSFER", "amount": 181, "nameOrig": "C1",
+            "oldbalanceOrg": 181, "newbalanceOrig": 0, "nameDest": "C2",
+            "oldbalanceDest": 0, "newbalanceDest": 0}'
