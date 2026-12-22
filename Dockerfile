@@ -8,4 +8,4 @@ COPY src/ src/
 COPY models/ models/
 ENV MODEL_DIR=/app/models
 EXPOSE 8000
-CMD ["uvicorn", "api.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "api.main:create_default_app", "--factory", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,9 +1,10 @@
 """Fraud risk scoring API.
 
-Run (from the project root):  uvicorn api.main:app --app-dir src
+Run (from the project root):  uvicorn api.main:create_default_app --factory --app-dir src
 """
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Literal
@@ -74,6 +75,8 @@ def create_app(model_dir: Path) -> FastAPI:
     history_path = model_dir / "history.joblib"
     app.state.history = joblib.load(history_path) if history_path.exists() else DestHistory()
     app.state.scorer = Scorer(model_dir) if (model_dir / "model.joblib").exists() else None
+    # read history -> score -> update history must be atomic per request
+    app.state.lock = threading.Lock()
 
     @app.get("/health")
     def health() -> dict:
@@ -97,10 +100,11 @@ def create_app(model_dir: Path) -> FastAPI:
             p, reasons = 0.0, [{"feature": "type", "value": 0.0, "impact": 0.0}]
             decision = "APPROVE"
         else:
-            p, reasons = scorer.score(tx, app.state.history)
+            with app.state.lock:
+                p, reasons = scorer.score(tx, app.state.history)
+                # Update only after scoring: a transaction never sees itself.
+                app.state.history.update(tx.nameDest, tx.step, tx.amount)
             decision = decide(p, scorer.meta["review_threshold"], scorer.meta["block_threshold"])
-            # Update only after scoring: a transaction never sees itself.
-            app.state.history.update(tx.nameDest, tx.step, tx.amount)
 
         return ScoreResponse(
             risk_score=to_risk_score(p), probability=p, decision=decision, reasons=reasons,
@@ -110,4 +114,6 @@ def create_app(model_dir: Path) -> FastAPI:
     return app
 
 
-app = create_app(Path(os.environ.get("MODEL_DIR", MODEL_DIR)))
+def create_default_app() -> FastAPI:
+    """Factory for uvicorn --factory: nothing is loaded at import time."""
+    return create_app(Path(os.environ.get("MODEL_DIR", MODEL_DIR)))

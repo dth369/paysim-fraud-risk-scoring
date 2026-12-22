@@ -85,3 +85,23 @@ def test_history_warm_started_from_training_data(model_dir):
     app = create_app(model_dir)
     assert app.state.history.features("C90", 10_000)["dest_seen_before"] == 1
     assert TestClient(app).get("/health").json()["history_destinations"] > 0
+
+
+def test_concurrent_requests_same_dest(app):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = TestClient(app)
+    payload = {**TX, "nameDest": "CZ", "step": 5}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        codes = list(pool.map(lambda _: client.post("/score", json=payload).status_code, range(400)))
+    assert codes == [200] * 400
+    assert app.state.history.features("CZ", 6)["dest_txn_count_24h"] == 400
+
+
+def test_import_does_not_load_models():
+    import importlib
+
+    import api.main
+
+    importlib.reload(api.main)
+    assert not hasattr(api.main, "app")
