@@ -30,7 +30,7 @@ from fraud.evaluate import (
 )
 from fraud.explain import save_shap_summary
 from fraud.features import STATELESS_FEATURES, add_stateless_features
-from fraud.history import HISTORY_FEATURES, add_history_features_batch
+from fraud.history import HISTORY_FEATURES, DestHistory, add_history_features_batch
 
 # Only information known BEFORE the transaction executes. Features built from
 # newbalance* make PaySim perfectly separable (valid PR-AUC 1.0) because the
@@ -186,6 +186,9 @@ def run(data_path: Path, nrows: int | None, n_trials: int, model_dir: Path, repo
     model_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump(final, model_dir / "model.joblib")
     joblib.dump(iso, model_dir / "iso.joblib")
+    # Warm-start state for the API: everything before the test period.
+    past = pd.concat([train, valid])[["nameDest", "step", "amount"]]
+    joblib.dump(DestHistory.from_frame(past), model_dir / "history.joblib")
     metadata = {
         "features": FEATURES, "base_features": BASE_FEATURES,
         "review_threshold": float(review_t), "block_threshold": float(block_t),

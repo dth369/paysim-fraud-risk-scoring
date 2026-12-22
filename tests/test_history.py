@@ -70,3 +70,18 @@ def test_batch_works_with_load_raw_dtypes():
     df = frame([(1, "D1", 100.0), (10, "D1", 20.0)]).astype({"nameDest": "string", "step": "int32"})
     out = add_history_features_batch(df)
     assert out["dest_txn_count_24h"].tolist() == [0, 1]
+
+
+def test_from_frame_matches_batch_for_next_steps():
+    rng = np.random.default_rng(7)
+    n = 600
+    df = frame(list(zip(
+        np.sort(rng.integers(1, 81, n)),
+        rng.choice([f"D{i}" for i in range(30)], n),
+        rng.uniform(1, 1000, n).round(2),
+    )))
+    batch = add_history_features_batch(df)
+    hist = DestHistory.from_frame(df[df.step <= 60])
+    nxt = df[df.step == df.step[df.step > 60].min()]
+    online = pd.DataFrame([hist.features(d, s) for s, d in zip(nxt.step, nxt.nameDest)], index=nxt.index)
+    assert np.allclose(online[HISTORY_FEATURES].to_numpy(float), batch.loc[nxt.index, HISTORY_FEATURES].to_numpy(float))

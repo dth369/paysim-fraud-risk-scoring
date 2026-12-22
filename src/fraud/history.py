@@ -57,6 +57,24 @@ class DestHistory:
         self._recent: dict[str, deque] = defaultdict(deque)  # (step, amount)
         self._first_step: dict[str, int] = {}
 
+    @classmethod
+    def from_frame(cls, df: pd.DataFrame, window: int = 24) -> "DestHistory":
+        """Warm start from past transactions (columns nameDest, step, amount).
+
+        Keeps every destination's first step and only the rows recent enough
+        to fall inside the window of any step after df's last step.
+        """
+        hist = cls(window)
+        hist._first_step = {str(k): int(v) for k, v in df.groupby("nameDest", observed=True)["step"].min().items()}
+        recent = df[df["step"] > df["step"].max() - window].sort_values("step", kind="stable")
+        for d, s, a in zip(recent["nameDest"], recent["step"], recent["amount"]):
+            hist._recent[str(d)].append((int(s), float(a)))
+        return hist
+
+    @property
+    def n_destinations(self) -> int:
+        return len(self._first_step)
+
     def features(self, name_dest: str, step: int) -> dict[str, float]:
         lo = step - self.window
         amounts = [a for s, a in self._recent.get(name_dest, ()) if lo <= s < step]

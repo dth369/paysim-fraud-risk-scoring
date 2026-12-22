@@ -13,7 +13,7 @@ def test_run_smoke(tmp_path, monkeypatch):
 
     result = run(csv, nrows=None, n_trials=2, model_dir=tmp_path / "models", report_dir=tmp_path / "reports")
 
-    for name in ("model.joblib", "iso.joblib", "metadata.json"):
+    for name in ("model.joblib", "iso.joblib", "metadata.json", "history.joblib"):
         assert (tmp_path / "models" / name).exists()
     meta = json.loads((tmp_path / "models" / "metadata.json").read_text())
     assert meta["features"] == FEATURES

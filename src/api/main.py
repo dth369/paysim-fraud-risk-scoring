@@ -71,7 +71,8 @@ class Scorer:
 
 def create_app(model_dir: Path) -> FastAPI:
     app = FastAPI(title="PaySim Fraud Risk Scoring", version="1.0")
-    app.state.history = DestHistory()
+    history_path = model_dir / "history.joblib"
+    app.state.history = joblib.load(history_path) if history_path.exists() else DestHistory()
     app.state.scorer = Scorer(model_dir) if (model_dir / "model.joblib").exists() else None
 
     @app.get("/health")
@@ -81,6 +82,7 @@ def create_app(model_dir: Path) -> FastAPI:
             "status": "ok",
             "model_loaded": scorer is not None,
             "model_trained_at": scorer.meta["trained_at"] if scorer else None,
+            "history_destinations": app.state.history.n_destinations,
         }
 
     @app.post("/score", response_model=ScoreResponse)

@@ -78,3 +78,10 @@ def test_history_updates_between_calls(app, client):
     # out-of-scope types are not part of the history (matches training)
     client.post("/score", json={**TX, "type": "PAYMENT", "nameDest": "CY", "step": 5})
     assert app.state.history.features("CY", 6)["dest_txn_count_24h"] == 0
+
+
+def test_history_warm_started_from_training_data(model_dir):
+    # synthetic destinations are named C90..C919; all appear in training data
+    app = create_app(model_dir)
+    assert app.state.history.features("C90", 10_000)["dest_seen_before"] == 1
+    assert TestClient(app).get("/health").json()["history_destinations"] > 0
