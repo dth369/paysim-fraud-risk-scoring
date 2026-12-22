@@ -9,3 +9,4 @@ mlflow.db
 reports
 tests
 docs
+decisions.db

@@ -9,6 +9,18 @@ services:
       timeout: 5s
       retries: 5
 
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+
   mlflow:
     image: ghcr.io/mlflow/mlflow:latest
     command: mlflow ui --backend-store-uri sqlite:////mlflow/mlflow.db --host 0.0.0.0 --port 5000
