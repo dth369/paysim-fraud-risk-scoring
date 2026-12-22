@@ -32,7 +32,15 @@ from fraud.explain import save_shap_summary
 from fraud.features import STATELESS_FEATURES, add_stateless_features
 from fraud.history import HISTORY_FEATURES, add_history_features_batch
 
-BASE_FEATURES = STATELESS_FEATURES + HISTORY_FEATURES
+# Only information known BEFORE the transaction executes. Features built from
+# newbalance* make PaySim perfectly separable (valid PR-AUC 1.0) because the
+# simulator's books do not balance for normal transactions; a real system
+# scoring a pending transaction has no post-transaction balance.
+PRE_TX_FEATURES = ["amount", "log_amount", "is_transfer", "hour", "amount_to_balance",
+                   "oldbalanceOrg", "oldbalanceDest"]
+POST_TX_FEATURES = ["orig_balance_error", "dest_balance_error", "orig_emptied", "dest_zero_before_after"]
+assert set(PRE_TX_FEATURES + POST_TX_FEATURES) == set(STATELESS_FEATURES) | {"oldbalanceOrg", "oldbalanceDest"}
+BASE_FEATURES = PRE_TX_FEATURES + HISTORY_FEATURES
 FEATURES = BASE_FEATURES + ["iso_score"]
 EXPERIMENT = "paysim-fraud"
 
@@ -133,6 +141,12 @@ def run(data_path: Path, nrows: int | None, n_trials: int, model_dir: Path, repo
         _log_run(name, {"model": "lightgbm", **extra, "best_iteration": model.best_iteration_}, metrics, runs)
         candidates[name] = (metrics["pr_auc"], extra, X_fit, y_fit)
     best_variant = max(candidates, key=lambda k: candidates[k][0])
+
+    # Leakage demo: same model plus post-transaction features (not deployed)
+    leaky_cols = FEATURES + POST_TX_FEATURES
+    leaky = _fit_lgbm(_lgbm(), train[leaky_cols].astype(float), y_tr, valid[leaky_cols].astype(float), y_va)
+    _log_run("lgbm_with_post_tx_features", {"model": "lightgbm", "note": "leakage demo, not deployed"},
+             _scores(y_va, leaky.predict_proba(valid[leaky_cols].astype(float))[:, 1]), runs)
     _, best_extra, X_fit, y_fit = candidates[best_variant]
 
     # 7. Optuna on the best strategy

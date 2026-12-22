@@ -3,7 +3,7 @@ import json
 import joblib
 
 from conftest import make_paysim
-from fraud.train import FEATURES, run
+from fraud.train import FEATURES, POST_TX_FEATURES, run
 
 
 def test_run_smoke(tmp_path, monkeypatch):
@@ -17,12 +17,14 @@ def test_run_smoke(tmp_path, monkeypatch):
         assert (tmp_path / "models" / name).exists()
     meta = json.loads((tmp_path / "models" / "metadata.json").read_text())
     assert meta["features"] == FEATURES
+    # the deployed model must not use post-transaction balances (leakage)
+    assert not set(POST_TX_FEATURES) & set(meta["features"])
     assert 0 <= meta["review_threshold"] <= meta["block_threshold"] <= 1
     assert {"valid", "test"} <= set(meta["metrics"])
     assert (tmp_path / "reports" / "results.md").exists()
     assert (tmp_path / "reports" / "shap_summary.png").exists()
     run_names = {r["name"] for r in result["runs"]}
     assert {"rule_isFlaggedFraud", "logreg_baseline", "isolation_forest",
-            "lgbm_none", "lgbm_scale_pos_weight", "lgbm_smote", "lgbm_optuna"} <= run_names
+            "lgbm_none", "lgbm_scale_pos_weight", "lgbm_smote", "lgbm_optuna", "lgbm_with_post_tx_features"} <= run_names
     model = joblib.load(tmp_path / "models" / "model.joblib")
     assert hasattr(model, "predict_proba")
