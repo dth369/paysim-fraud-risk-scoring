@@ -9,6 +9,7 @@ EXPECTED = {
     "rule_baseline",
     "orig_balance_emptied",
     "dest_reuse",
+    "feature_signal",
 }
 
 

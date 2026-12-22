@@ -71,3 +71,18 @@ FROM tx t
 JOIN dest_counts d USING (nameDest)
 WHERE t.type IN ('TRANSFER', 'CASH_OUT')
 GROUP BY label;
+
+-- name: feature_signal
+-- Evidence for each stateless feature: how often each pattern appears
+-- in normal vs fraud transactions (fraud-prone types only).
+SELECT CASE WHEN isFraud = 1 THEN 'fraud' ELSE 'normal' END AS label,
+       COUNT(*) AS n_tx,
+       ROUND(100 * AVG(CASE WHEN ABS(oldbalanceOrg - amount - newbalanceOrig) > 0.01 THEN 1 ELSE 0 END), 1) AS pct_orig_books_off,
+       ROUND(100 * AVG(CASE WHEN ABS(oldbalanceDest + amount - newbalanceDest) > 0.01 THEN 1 ELSE 0 END), 1) AS pct_dest_books_off,
+       ROUND(100 * AVG(CASE WHEN oldbalanceDest = 0 AND newbalanceDest = 0 THEN 1 ELSE 0 END), 1) AS pct_dest_zero_before_after,
+       ROUND(100 * AVG(CASE WHEN type = 'TRANSFER' THEN 1 ELSE 0 END), 1) AS pct_transfer,
+       ROUND(MEDIAN(amount / (oldbalanceOrg + 1)), 2) AS median_amount_to_balance
+FROM tx
+WHERE type IN ('TRANSFER', 'CASH_OUT')
+GROUP BY label
+ORDER BY label;
