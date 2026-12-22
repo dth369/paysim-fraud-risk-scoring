@@ -95,7 +95,10 @@ def create_app(model_dir: Path, decision_db: Path | str = ":memory:") -> FastAPI
     app.state.history = joblib.load(history_path) if history_path.exists() else DestHistory()
     app.state.scorer = Scorer(model_dir) if (model_dir / "model.joblib").exists() else None
     reference_path = model_dir / "reference.joblib"
-    app.state.reference = joblib.load(reference_path) if reference_path.exists() else None
+    app.state.reference = None
+    if reference_path.exists():
+        ref = joblib.load(reference_path)
+        app.state.reference = pd.DataFrame(ref["values"], columns=ref["columns"])
     # read history -> score -> update history must be atomic per request
     app.state.lock = threading.Lock()
 

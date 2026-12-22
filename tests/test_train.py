@@ -27,8 +27,11 @@ def test_run_smoke(tmp_path, monkeypatch):
     assert {"rule_isFlaggedFraud", "logreg_baseline", "isolation_forest",
             "lgbm_none", "lgbm_scale_pos_weight", "lgbm_smote", "lgbm_optuna", "lgbm_with_post_tx_features"} <= run_names
     reference = joblib.load(tmp_path / "models" / "reference.joblib")
-    assert list(reference.columns) == FEATURES + ["probability"]
-    assert 0 < len(reference) <= 20_000
+    assert reference["columns"] == FEATURES + ["probability"]
+    assert 0 < reference["values"].shape[0] <= 20_000
+    # The API image has no pyarrow: no artifact may need it to unpickle.
+    for artifact in (tmp_path / "models").glob("*.joblib"):
+        assert b"pyarrow" not in artifact.read_bytes(), artifact.name
     model = joblib.load(tmp_path / "models" / "model.joblib")
     assert hasattr(model, "predict_proba")
 
