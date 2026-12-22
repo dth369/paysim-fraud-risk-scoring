@@ -1,0 +1,27 @@
+import json
+
+import joblib
+
+from conftest import make_paysim
+from fraud.train import FEATURES, run
+
+
+def test_run_smoke(tmp_path, monkeypatch):
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
+    csv = tmp_path / "tx.csv"
+    make_paysim(n=3000, n_steps=60, fraud_rate=0.1).to_csv(csv, index=False)
+
+    result = run(csv, nrows=None, n_trials=2, model_dir=tmp_path / "models", report_dir=tmp_path / "reports")
+
+    for name in ("model.joblib", "iso.joblib", "metadata.json"):
+        assert (tmp_path / "models" / name).exists()
+    meta = json.loads((tmp_path / "models" / "metadata.json").read_text())
+    assert meta["features"] == FEATURES
+    assert 0 <= meta["review_threshold"] <= meta["block_threshold"] <= 1
+    assert {"valid", "test"} <= set(meta["metrics"])
+    assert (tmp_path / "reports" / "results.md").exists()
+    run_names = {r["name"] for r in result["runs"]}
+    assert {"rule_isFlaggedFraud", "logreg_baseline", "isolation_forest",
+            "lgbm_none", "lgbm_scale_pos_weight", "lgbm_smote", "lgbm_optuna"} <= run_names
+    model = joblib.load(tmp_path / "models" / "model.joblib")
+    assert hasattr(model, "predict_proba")
