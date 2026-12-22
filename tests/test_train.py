@@ -20,6 +20,7 @@ def test_run_smoke(tmp_path, monkeypatch):
     assert 0 <= meta["review_threshold"] <= meta["block_threshold"] <= 1
     assert {"valid", "test"} <= set(meta["metrics"])
     assert (tmp_path / "reports" / "results.md").exists()
+    assert (tmp_path / "reports" / "shap_summary.png").exists()
     run_names = {r["name"] for r in result["runs"]}
     assert {"rule_isFlaggedFraud", "logreg_baseline", "isolation_forest",
             "lgbm_none", "lgbm_scale_pos_weight", "lgbm_smote", "lgbm_optuna"} <= run_names

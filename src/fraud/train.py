@@ -28,6 +28,7 @@ from fraud.data import filter_fraud_types, load_raw, time_split
 from fraud.evaluate import (
     cost_optimal_threshold, pr_auc, precision_threshold, recall_at_precision,
 )
+from fraud.explain import save_shap_summary
 from fraud.features import STATELESS_FEATURES, add_stateless_features
 from fraud.history import HISTORY_FEATURES, add_history_features_batch
 
@@ -184,6 +185,11 @@ def run(data_path: Path, nrows: int | None, n_trials: int, model_dir: Path, repo
                             "test_pr_auc": metrics["test"]["pr_auc"],
                             "test_recall_at_p90": metrics["test"]["recall_at_p90"]})
         mlflow.log_artifacts(str(model_dir), artifact_path="model")
+
+    # SHAP on valid: every fraud row plus a sample of normal rows
+    shap_rows = pd.concat([X_va[y_va == 1], X_va[y_va == 0].sample(min(4000, int((y_va == 0).sum())),
+                                                                 random_state=RANDOM_STATE)])
+    save_shap_summary(final, shap_rows, report_dir / "shap_summary.png")
 
     result = {"runs": runs, "best_variant": best_variant, "metadata": metadata}
     _write_report(result, train, valid, test, report_dir)
